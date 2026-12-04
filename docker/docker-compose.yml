@@ -1,0 +1,32 @@
+name: idaten
+services:
+    idaten:
+        build:
+            context: .
+            dockerfile: Dockerfile
+            args:
+                GITHUB_USERNAME: ${GITHUB_USERNAME:?Set GITHUB_USERNAME in docker/.env}
+                GIT_USER_EMAIL: ${GIT_USER_EMAIL:?Set GIT_USER_EMAIL in docker/.env}
+            ssh:
+            - default
+        image: idaten-local
+        container_name: idaten-local
+        platform: linux/amd64
+        user: root
+        working_dir: /root/idaten
+        environment:
+            DISPLAY: host.docker.internal:0
+            XAUTHORITY: /root/.Xauthority
+            QT_X11_NO_MITSHM: "1"
+            SSH_AUTH_SOCK: /run/host-services/ssh-auth.sock
+        volumes:
+            - ../:/root/idaten:rw
+            - /run/host-services/ssh-auth.sock:/run/host-services/ssh-auth.sock
+            - ${HOME}/.Xauthority:/root/.Xauthority:ro
+            - /tmp/.X11-unix:/tmp/.X11-unix:rw
+            - ${HOME}/.ssh:/root/.ssh:ro
+            - ${IDATEN_DATA_DIR:?Set IDATEN_DATA_DIR in docker/.env}:/root/data:rw
+        stdin_open: true
+        tty: true
+        init: true
+        command: tail -f /dev/null

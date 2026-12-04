@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+COMPOSE_FILE="${SCRIPT_DIR}/docker-compose.yml"
+SERVICE="idaten"
+
+die() {
+  printf 'idaten: %s\n' "$*" >&2
+  exit 1
+}
+
+warn() {
+  printf 'idaten: warning: %s\n' "$*" >&2
+}
+
+usage() {
+  cat <<'USAGE'
+Usage: ./idaten [command]
+
+  shell     Start the container and open a shell (default)
+  build     Rebuild the image and recreate the container
+  stop      Stop the container
+  down      Stop and remove the container
+  help      Show this help
+USAGE
+}
+
+compose() {
+  docker compose --project-name idaten -f "${COMPOSE_FILE}" "$@"
+}
+
+start_docker() {
+  local attempt
+
+  command -v docker >/dev/null 2>&1 || die "Docker is not installed"
+  docker compose version >/dev/null 2>&1 || die "Docker Compose is unavailable"
+  docker info >/dev/null 2>&1 && return
+
+  [[ "$(uname -s)" == "Darwin" ]] || die "Docker is not running"
+  open -ga Docker >/dev/null 2>&1 || die "Docker Desktop could not be opened"
+  printf 'idaten: waiting for Docker Desktop...\n'
+
+  for ((attempt = 0; attempt < 60; attempt++)); do
+    docker info >/dev/null 2>&1 && return
+    sleep 1
+  done
+
+  die "Docker Desktop did not become ready"
+}
+
+# GUI is optional (batch runs work without it), so X11 problems are warnings, not errors.
+x11() {
+  local attempt
+  local ready=0
+  local xhost_bin="/opt/X11/bin/xhost"
+
+  [[ "$(uname -s)" == "Darwin" ]] || return 0
+
+  if [[ ! -x "${xhost_bin}" ]]; then
+    warn "XQuartz is not installed; GUI windows will not open (brew install --cask xquartz)"
+    return 0
+  fi
+
+  # Geant4 OpenGL viewers need indirect GLX in XQuartz. Takes effect after an XQuartz restart.
+  if [[ "$(defaults read org.xquartz.X11 enable_iglx 2>/dev/null || echo 0)" != "1" ]]; then
+    defaults write org.xquartz.X11 enable_iglx -bool true
+    warn "enabled OpenGL (iglx) for XQuartz; quit and restart XQuartz once for Geant4 3D views"
+  fi
+
+  open -ga XQuartz >/dev/null 2>&1 || { warn "XQuartz could not be opened"; return 0; }
+
+  for ((attempt = 0; attempt < 20; attempt++)); do
+    if DISPLAY=:0 "${xhost_bin}" +localhost >/dev/null 2>&1; then
+      ready=1
+      break
+    fi
+    sleep 1
+  done
+
+  [[ "${ready}" -eq 1 ]] || { warn "XQuartz display :0 is unavailable; GUI windows will not open"; return 0; }
+  [[ -e "${HOME}/.Xauthority" ]] || touch "${HOME}/.Xauthority"
+
+  if [[ -x /usr/bin/nc ]] && ! /usr/bin/nc -z 127.0.0.1 6000 >/dev/null 2>&1; then
+    warn "enable 'Allow connections from network clients' in XQuartz Security settings, then restart XQuartz"
+  fi
+}
+
+shell() {
+  start_docker
+  x11
+  compose up -d || die "container could not be started"
+  compose exec "${SERVICE}" bash -i
+}
+
+case "${1:-shell}" in
+  shell)
+    shell
+    ;;
+  build)
+    start_docker
+    compose build || die "image build failed"
+    compose up -d --force-recreate || die "container could not be recreated"
+    printf 'idaten: image rebuilt and container recreated; run ./idaten to enter it\n'
+    ;;
+  stop)
+    compose stop
+    ;;
+  down)
+    compose down
+    ;;
+  help|-h|--help)
+    usage
+    ;;
+  *)
+    usage >&2
+    exit 2
+    ;;
+esac
