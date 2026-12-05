@@ -31,8 +31,8 @@
     # nptool dependency
     RUN apt-get install -y qtdeclarative5-dev libxerces-c-dev
 
-    # Shogun dependency
-    RUN apt-get install -y libxaw7-dev
+    # RIBF online library dependency
+    RUN apt-get install -y libxmu-dev libzmq3-dev pkg-config libboost-dev libreadline-dev libncurses-dev libexpat1-dev 
 
     # cleanup apt
     RUN rm -rf /var/lib/apt/lists/*
@@ -88,6 +88,30 @@
     ENV G4RADIOACTIVEDATA=${g4data}/RadioactiveDecay5.6
     ENV G4REALSURFACEDATA=${g4data}/RealSurface2.2
     ENV G4PARTICLEHPDATA=${g4data}/G4TENDL1.3.2
+
+    #------ Install cppzmq (header-only C++ binding for ZeroMQ) ------#
+    ARG CPPZMQ_VERSION=v4.9.0
+    RUN git clone --branch ${CPPZMQ_VERSION} --depth=1 https://github.com/zeromq/cppzmq.git /tmp/cppzmq && \
+        cmake -S /tmp/cppzmq -B /tmp/cppzmq/build -DCPPZMQ_BUILD_TESTS=OFF && \
+        cmake --build /tmp/cppzmq/build --target install && \
+        rm -rf /tmp/cppzmq
+
+    #------ Install RIBF online library (online_distribution) ------#
+    ARG online_prefix=/root/online_distribution
+    COPY online_distribution.tar.gz /tmp/online_distribution.tar.gz
+    RUN mkdir -p ${online_prefix}/src ${online_prefix}/build ${online_prefix}/install && \
+        tar -xzf /tmp/online_distribution.tar.gz -C ${online_prefix}/src --strip-components=1 && \
+        rm /tmp/online_distribution.tar.gz
+    WORKDIR ${online_prefix}/build
+    RUN cmake -DCMAKE_INSTALL_PREFIX=${online_prefix}/install ${online_prefix}/src
+    RUN make -j${BUILD_JOBS} install
+
+    # Same as 'source ${online_prefix}/install/bin/setuponline.sh', but applies to every shell
+    ENV ONLINE_MAIN=${online_prefix}/install
+    ENV OFFLINE_MAIN=${online_prefix}/install
+    ENV PATH=${online_prefix}/install/bin:${PATH}
+    ENV LD_LIBRARY_PATH=${online_prefix}/install/lib:${LD_LIBRARY_PATH}
+    ENV ROOT_INCLUDE_PATH=${online_prefix}/install/include:${online_prefix}/install/include/Event:${online_prefix}/install/include/pmonitor
 
     #------ Setup anaroot & nptool ------#
     RUN echo "source /root/idaten/nptool-hypatia/nptool.sh" >> /root/.bashrc
